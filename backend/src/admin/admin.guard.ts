@@ -1,7 +1,7 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { SanitizedLogger } from '../common/logging/sanitized-logger';
-import { config } from '../config/env.config';
-import { parseAdminAddresses } from './admin-addresses.util';
+import { config, JWT_AUDIENCE } from '../config/env.config';
+import { normalizeAdminAddress, parseAdminAddresses } from './admin-addresses.util';
 
 /**
  * Restricts access to addresses listed in `ADMIN_ADDRESSES` (comma-separated Stellar public
@@ -29,9 +29,18 @@ export class AdminGuard implements CanActivate {
 
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest();
-    const address: string | undefined = request.user?.address;
+    const user: { address?: string; aud?: string } | undefined = request.user;
+    const address = user?.address;
 
-    if (!address || !this.adminAddresses.has(address)) {
+    // Defense in depth (#1038): re-checked here, independently of JwtAuthGuard's own
+    // audience verification, so this route's safety never rests solely on neither check
+    // ever having a gap.
+    if (user?.aud !== JWT_AUDIENCE) {
+      this.logger.warn(`Admin access denied (audience mismatch) for ${address ?? 'unauthenticated caller'}`);
+      throw new ForbiddenException('Admin access required');
+    }
+
+    if (!address || !this.adminAddresses.has(normalizeAdminAddress(address))) {
       this.logger.warn(`Admin access denied for ${address ?? 'unauthenticated caller'}`);
       throw new ForbiddenException('Admin access required');
     }
