@@ -161,3 +161,14 @@ export class IdempotencyKeyInterceptor implements NestInterceptor {
     return result;
   }
 }
+
+/** Default page-size cap for idempotency list/lookup reads (#1188). */
+export const DEFAULT_IDEMPOTENCY_PAGE_SIZE = 50;
+export const MAX_IDEMPOTENCY_PAGE_SIZE = 200;
+
+export function capIdempotencyPageSize(requested?: number): number {
+  if (typeof requested !== 'number' || !Number.isFinite(requested) || requested <= 0) {
+    return DEFAULT_IDEMPOTENCY_PAGE_SIZE;
+  }
+  return Math.min(Math.floor(requested), MAX_IDEMPOTENCY_PAGE_SIZE);
+}

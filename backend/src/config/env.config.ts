@@ -620,6 +620,13 @@ export type EnvConfig = z.infer<typeof EnvSchema>;
 export const TEST_ONLY_JWT_SECRET =
   'test-only-jwt-secret-for-development-and-test-do-not-use-in-production';
 export const JWT_ALGORITHM = 'HS256' as const;
+/**
+ * Scopes every token this backend mints and verifies to this API surface (#1038). Checked
+ * both during JWT verification (`JwtStrategy`'s passport-jwt `audience` option) and again,
+ * independently of role-based authorization, by `AdminGuard` — so admin-route safety never
+ * rests solely on the role check never having a gap.
+ */
+export const JWT_AUDIENCE = 'trustflow-backend-api' as const;
 
 let validatedConfig: EnvConfig | null = null;
 

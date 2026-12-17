@@ -324,3 +324,15 @@ export function buildReplicaPoolConfigs(): PoolConfig[] {
   exports: [PG_POOL, PG_READ_POOLS, DatabaseService],
 })
 export class DatabaseModule {}
+
+/** Tracks connection/pool failure counts for observability (#1182). */
+let databaseFailureCount = 0;
+
+export function recordDatabaseFailure(): number {
+  databaseFailureCount += 1;
+  return databaseFailureCount;
+}
+
+export function getDatabaseFailureCount(): number {
+  return databaseFailureCount;
+}

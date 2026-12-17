@@ -30,6 +30,7 @@ export class DatabaseService implements OnModuleDestroy {
 
   /** Round-robin cursor for replica pool selection. */
   private replicaCursor = 0;
+  private shuttingDown = false;
 
   constructor(
     @Inject(PG_POOL) private readonly pool: Pool | null,
@@ -175,7 +176,13 @@ export class DatabaseService implements OnModuleDestroy {
     }
   }
 
+  /** Marks the service as shutting down so new in-flight work stops cleanly (#1183). */
+  get isShuttingDown(): boolean {
+    return this.shuttingDown;
+  }
+
   async onModuleDestroy(): Promise<void> {
+    this.shuttingDown = true;
     if (this.pool) await this.pool.end();
     if (this.readPools) {
       await Promise.allSettled(this.readPools.map(p => p.end()));
