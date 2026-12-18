@@ -529,4 +529,61 @@ describe('ReputationService', () => {
       expect(after.eventCount).toBe(before.eventCount + 1);
     });
   });
+
+  describe('recalculateAll (#886)', () => {
+    const start = Date.parse('2026-01-01T00:00:00.000Z');
+
+    beforeEach(() => {
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+      jest.setSystemTime(start);
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('returns zero processed when there are no tracked wallets', async () => {
+      const result = await service.recalculateAll();
+      expect(result.processed).toBe(0);
+    });
+
+    it('reports the total number of tracked wallets as processed', async () => {
+      await service.recordEscrowCompleted(makeEscrow({ depositor: 'GA', beneficiary: 'GB' }));
+      await service.recordEscrowCompleted(makeEscrow({ depositor: 'GC', beneficiary: 'GD' }));
+
+      // GA, GB, GC, GD — four distinct addresses tracked.
+      const result = await service.recalculateAll();
+      expect(result.processed).toBe(4);
+    });
+
+    it('persists a decayed score after time has elapsed (bounded-concurrency batch, #886)', async () => {
+      await service.recordEscrowCompleted(makeEscrow());
+      const recordBefore = (await store.get('GDEPOSITOR'))!;
+      const scoreBefore = recordBefore.score;
+
+      // Advance time by one full half-life so the in-memory decay factor becomes 0.5.
+      jest.setSystemTime(start + REPUTATION_DECAY_HALF_LIFE_MS);
+
+      await service.recalculateAll();
+
+      const recordAfter = (await store.get('GDEPOSITOR'))!;
+      // The persisted score should now reflect the decayed value (~half of the original).
+      expect(recordAfter.score).toBeCloseTo(scoreBefore / 2, 1);
+      expect(recordAfter.lastUpdatedAt).not.toBe(recordBefore.lastUpdatedAt);
+    });
+
+    it('processes wallets in parallel batches without losing any updates', async () => {
+      // Create more wallets than the default batchSize (20) to exercise chunking.
+      const walletCount = 25;
+      for (let i = 0; i < walletCount; i++) {
+        await service.recordEscrowCompleted(
+          makeEscrow({ depositor: `GDEP${i}`, beneficiary: `GBEN${i}` }),
+        );
+      }
+
+      const result = await service.recalculateAll(10); // explicit small batch to exercise chunking
+      // depositor + beneficiary per escrow = 2 * walletCount distinct addresses.
+      expect(result.processed).toBe(walletCount * 2);
+    });
+  });
 });

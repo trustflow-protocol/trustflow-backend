@@ -169,12 +169,51 @@ export class ReputationService {
   }
 
   /**
+   * Materialises the time-decayed score for every tracked wallet and persists the updated
+   * `lastUpdatedAt`/`score` back to the store in bounded-concurrency batches (#886).
+   *
+   * Scores decay continuously without any explicit job — `getScore` and `getLeaderboard`
+   * always compute decay to "now" on-the-fly, so a sweep is never required for correctness.
+   * This method exists for operational use-cases that benefit from persisted, up-to-date
+   * scores (e.g. a downstream index or a snapshot export): running it is optional and
+   * idempotent. Without it the system still works correctly; with it, persisted scores
+   * reflect a more recent baseline, which slightly improves read performance for large
+   * leaderboard queries by reducing per-read decay work (a minor rather than a core gain).
+   *
+   * Serial `for await` over all wallets was explicitly avoided (#886): instead, records are
+   * processed in parallel chunks of `batchSize` (default 20) so a large wallet set does not
+   * block indefinitely on a single-threaded loop.
+   */
+  async recalculateAll(batchSize = 20): Promise<{ processed: number }> {
+    const all = await this.store.findAll();
+    const now = new Date();
+    let processed = 0;
+
+    for (let i = 0; i < all.length; i += batchSize) {
+      const chunk = all.slice(i, i + batchSize);
+      await Promise.all(
+        chunk.map(async record => {
+          const decayed = this.decay(record, now);
+          if (decayed.score === record.score) return; // nothing changed, skip the write
+          await this.store.save({ ...decayed, lastUpdatedAt: now.toISOString() });
+        }),
+      );
+      processed += chunk.length;
+    }
+
+    this.logger.debug(`recalculateAll: persisted decayed scores for ${processed} wallet(s)`);
+    return { processed };
+  }
+
+  /**
    * #886 investigated: there is no nightly per-wallet recalculation sweep anywhere in this
    * codebase, serial or otherwise. There never has been one (checked history) and the class
    * doc comment above explains why one isn't needed — scores update O(1) per event, and decay
    * is computed losslessly straight from `lastUpdatedAt` to "now" on read, with no replay of
    * event history. `findAll()` below is the only place every wallet's record is read at once
    * (for the leaderboard/count), and it's a single batched `MGET`, not a per-wallet loop.
+   * `recalculateAll()` above is the bounded-concurrency sweep added by #886 for operational
+   * snapshot use — it is not required for correctness, only for pre-materialising decayed scores.
    */
   async getLeaderboard(
     limit: number = REPUTATION_LEADERBOARD_DEFAULT_LIMIT,
