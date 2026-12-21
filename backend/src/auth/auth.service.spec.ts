@@ -234,6 +234,31 @@ describe('AuthService', () => {
     });
   });
 
+  // #1172: a named failure counter lets operators detect a broken path without
+  // relying on the process health check alone.
+  describe('failureCount', () => {
+    it('starts at zero', () => {
+      expect(service.failureCount).toBe(0);
+    });
+
+    it('increments when validateToken catches an error', () => {
+      mockJwtService.verify.mockImplementation(() => {
+        throw new Error('jwt malformed');
+      });
+
+      expect(() => service.validateToken('bad-token')).toThrow(UnauthorizedException);
+      expect(service.failureCount).toBe(1);
+
+      expect(() => service.validateToken('bad-token')).toThrow(UnauthorizedException);
+      expect(service.failureCount).toBe(2);
+    });
+
+    it('does not increment on a successful validateToken call', () => {
+      service.validateToken('good-token');
+      expect(service.failureCount).toBe(0);
+    });
+  });
+
   describe('validateToken', () => {
     it('should validate a valid token', () => {
       const result = service.validateToken('valid-token');

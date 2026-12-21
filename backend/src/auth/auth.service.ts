@@ -14,6 +14,9 @@ const CHALLENGE_PREFIX = 'Sign this message to authenticate with TrustFlow: ';
 export class AuthService {
   private readonly logger = new SanitizedLogger(AuthService.name);
 
+  /** Named counter incremented on each caught failure in this module (#1172). */
+  failureCount = 0;
+
   constructor(
     private jwtService: JwtService,
     private nonceStore: NonceStoreService,
@@ -84,6 +87,7 @@ export class AuthService {
       return isValid;
     } catch (error) {
       if (error instanceof UnauthorizedException) throw error;
+      this.failureCount++;
       this.logger.warn(
         `Signature verification failed for ${this.maskAddress(address)}: ${error instanceof Error ? error.message : 'unknown'}`,
       );
@@ -149,6 +153,7 @@ export class AuthService {
     try {
       return this.jwtService.verify(token, { algorithms: [JWT_ALGORITHM] });
     } catch (error) {
+      this.failureCount++;
       throw new UnauthorizedException('Invalid token');
     }
   }
